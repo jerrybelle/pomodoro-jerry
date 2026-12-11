@@ -7,20 +7,22 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Habits</title>
 <meta name="claude:search" content="A black-and-white minimalist habit tracker with a pomodoro-style timer. Choose work or break, pick a category, adjust the minutes, start the session by hand and a tick box fills when it ends with a soft sound. Shows day streaks, per-category streaks, a 14-day history and copy or download export of the data. Calm, e-ink friendly layout like a paper daily checklist.">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-title" content="Habits">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-title" content="Habits">
 
 <style>
 /* VOICE: quiet, unhurried, paper-like. IDEA: a printed daily checklist with a kitchen timer on top.
    PICTURE: the timer itself, huge thin digits. COLOUR: pure black on white (white on black at night), hairlines only.
    TYPE: Inter Tight, 200 for digits, 400–600 elsewhere. LAYOUT: one calm column, timer → tabs → ticks → quiet settings. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--mute:light-dark(#5e5e5e,#a3a3a3);--line:light-dark(#000,#fff);--soft:light-dark(#d6d6d6,#3a3a3a)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:#fff;--ink:#000;--mute:#5e5e5e;--line:#000;--soft:#d6d6d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#000;--ink:#fff;--mute:#a3a3a3;--line:#fff;--soft:#3a3a3a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#000;--ink:#fff;--mute:#a3a3a3;--line:#fff;--soft:#3a3a3a}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 .wrap{max-width:600px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
 button,input,select,textarea{font:inherit;color:inherit}
-button{background:none;border:0;padding:0;cursor:pointer}
+button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.pick{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.pick p{width:100%;margin:0 0 4px;font-weight:500}.pick button{min-height:44px;padding:0 14px;border:1px solid var(--ink)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -179,7 +181,8 @@ const ALL=[...WORK,...BREAKS],CAT={};ALL.forEach(c=>CAT[c.id]=c);
 
 const KEY='mono-habits-v1';
 const S={days:{},set:{sw:'bell',sb:'chime',vol:.7,rep:1,eink:false,dur:{},tgt:{}},run:null};
-try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.days){S.days=j.days;Object.assign(S.set,j.set||{});S.run=j.run&&CAT[j.run.id]?j.run:null;S.su=j.su||0}}catch(e){}
+const okRun=r=>r&&((r.id&&CAT[r.id])||(!r.id&&(r.k==='w'||r.k==='b')))?r:null;
+try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.days){S.days=j.days;Object.assign(S.set,j.set||{});S.run=okRun(j.run);S.su=j.su||0}}catch(e){}
 S.set.dur=S.set.dur||{};S.set.tgt=S.set.tgt||{};
 /* sync: each day and the shared state are stamped when changed; newest stamp wins across devices */
 let col=null,ready=false,pushT=0,chain=Promise.resolve();const dirty=new Set();
@@ -200,12 +203,13 @@ const pad=n=>String(n).padStart(2,'0');
 const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const today=()=>key(new Date());
 const day=k=>S.days[k]||(S.days[k]={main:'',c:{},log:[]});
-const dur=id=>S.set.dur[id]??CAT[id].m;
+const mwf=()=>[1,3,5].includes(new Date().getDay());
+const dur=id=>id==='b_ex'?(mwf()?(S.set.dur.b_ex_mwf??25):(S.set.dur.b_ex??5)):(S.set.dur[id]??CAT[id].m);
 const tgt=id=>S.set.tgt[id]??CAT[id].t;
 const cnt=(k,id)=>(S.days[k]&&S.days[k].c&&S.days[k].c[id])||0;
 const name=id=>id==='main'?((S.days[today()]||{}).main||'Main thing'):CAT[id].n;
 
-let mode=S.run?CAT[S.run.id].k:'w',sel=S.run?S.run.id:null,len=sel?dur(sel):25,cur=today(),last='',mt=0;
+let pend=null,mode=S.run?(S.run.k||CAT[S.run.id].k):'w',sel=S.run?S.run.id:null,len=sel?dur(sel):25,cur=today(),last='',mt=0;
 
 /* streaks */
 const met=(k,id)=>tgt(id)>0&&cnt(k,id)>=tgt(id);
@@ -232,23 +236,25 @@ const now=()=>Date.now();
 function remain(){const r=S.run;if(!r)return len*60;return r.end?Math.max(0,(r.end-now())/1000):r.left}
 function fmt(s){if(S.set.eink&&S.run&&S.run.end)return Math.ceil(s/60)+' min';s=Math.ceil(s);return pad(Math.floor(s/60))+':'+pad(s%60)}
 function msg(t){$('#msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('#msg').textContent='',7000)}
-function start(){if(!sel){msg('Choose a category below first.');return}audio();S.run={id:sel,len:len*60,end:now()+len*60000,day:today()};save('state');render()}
+function start(){audio();pend=null;S.run={id:sel||null,k:sel?CAT[sel].k:mode,len:len*60,end:now()+len*60000,day:today()};save('state');render()}
 function pause(){const r=S.run;r.left=remain();r.end=null;save('state');renderTimer()}
 function resume(){audio();const r=S.run;r.end=now()+r.left*1000;delete r.left;save('state');renderTimer()}
 function stop(){S.run=null;save('state');msg('Session discarded — nothing ticked.');render()}
 function complete(natural){
   const r=S.run;if(!r)return;
-  const secs=natural?r.len:r.len-remain(),d=day(r.day||today());
+  const secs=natural?r.len:r.len-remain(),rk=r.k||CAT[r.id].k;
+  if(natural)play(rk==='w'?S.set.sw:S.set.sb);
+  if(!r.id){pend={k:rk,min:Math.round(secs/6)/10,day:r.day||today()};S.run=null;len=rk==='w'?25:5;save('state');msg('');render();return}
+  const d=day(r.day||today());
   d.c[r.id]=(d.c[r.id]||0)+1;
   d.log.push({id:r.id,min:Math.round(secs/6)/10,at:new Date().toTimeString().slice(0,5)});
   S.run=null;sel=r.id;len=dur(r.id);save('state',r.day||today());
-  if(natural)play(CAT[r.id].k==='w'?S.set.sw:S.set.sb);
   msg(name(r.id)+' — '+d.c[r.id]+' of '+tgt(r.id)+' done.');render();
 }
 function loop(){
   if(today()!==cur){cur=today();render();return}
   if(S.run&&S.run.end&&now()>=S.run.end){complete(true);return}
-  const t=fmt(remain());if(t!==last){$('#clock').textContent=t;last=t;document.title=S.run?t+' · '+name(S.run.id):'Habits'}
+  const t=fmt(remain());if(t!==last){$('#clock').textContent=t;last=t;document.title=S.run?t+' · '+(S.run.id?name(S.run.id):(S.run.k==='w'?'Work':'Break')):'Habits'}
 }
 
 /* render */
@@ -263,10 +269,10 @@ function renderHead(){
 function renderTimer(){
   const r=S.run,st=!r?'idle':r.end?'run':'pause';
   document.querySelectorAll('.seg button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.m===mode);b.disabled=!!r&&b.dataset.m!==mode});
-  $('#tlabel').innerHTML=sel?(CAT[sel].k==='w'?'Work · ':'Break · ')+'<b>'+esc(name(sel))+'</b>'+(st==='pause'?' · paused':''):(mode==='w'?'Work':'Break')+' · choose a category below';
+  $('#tlabel').innerHTML=r&&!r.id?(r.k==='w'?'Work':'Break')+' · <b>tap a category to name this session</b>'+(st==='pause'?' · paused':''):sel?(CAT[sel].k==='w'?'Work · ':'Break · ')+'<b>'+esc(name(sel))+'</b>'+(st==='pause'?' · paused':''):(mode==='w'?'Work':'Break')+' · pick a category below, or just press Start';
   $('#adj').hidden=st!=='idle';
   document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.a===len));
-  $('#ctl').innerHTML=st==='idle'?'<button class="pri" data-c="start">Start</button>':
+  $('#ctl').innerHTML=pend&&st==='idle'?'<div class="pick"><p>Session done — which one was it?</p>'+(pend.k==='w'?WORK:BREAKS).map(c=>`<button data-p="${c.id}">${esc(name(c.id))}</button>`).join('')+'<button data-p="-">Don’t record</button></div>':st==='idle'?'<button class="pri" data-c="start">Start</button>':
     (st==='run'?'<button class="pri" data-c="pause">Pause</button>':'<button class="pri" data-c="resume">Resume</button>')+
     '<button data-c="finish">Finish now</button><button data-c="stop">Discard</button>';
   last='';loop();
@@ -293,7 +299,8 @@ function renderHist(){
   $('#hist').innerHTML=h;
 }
 function renderDefs(){
-  $('#defs').innerHTML=ALL.map(c=>`<tr><td>${c.no?c.no+'. ':''}${esc(c.n)}</td><td><input type="number" min="1" max="180" data-dur="${c.id}" value="${dur(c.id)}" aria-label="${esc(c.n)} minutes"></td><td><input type="number" min="0" max="20" data-tgt="${c.id}" value="${tgt(c.id)}" aria-label="${esc(c.n)} sessions"></td></tr>`).join('');
+  const exr=(lab,key,v)=>`<tr><td>1. ex — ${lab}</td><td><input type="number" min="1" max="180" data-dur="${key}" value="${v}" aria-label="ex minutes ${lab}"></td><td>${lab==='Mon, Wed, Fri'?`<input type="number" min="0" max="20" data-tgt="b_ex" value="${tgt('b_ex')}" aria-label="ex sessions">`:''}</td></tr>`;
+  $('#defs').innerHTML=ALL.map(c=>c.id==='b_ex'?exr('Mon, Wed, Fri','b_ex_mwf',S.set.dur.b_ex_mwf??25)+exr('other days','b_ex',S.set.dur.b_ex??5):`<tr><td>${c.no?c.no+'. ':''}${esc(c.n)}</td><td><input type="number" min="1" max="180" data-dur="${c.id}" value="${dur(c.id)}" aria-label="${esc(c.n)} minutes"></td><td><input type="number" min="0" max="20" data-tgt="${c.id}" value="${tgt(c.id)}" aria-label="${esc(c.n)} sessions"></td></tr>`).join('');
 }
 function render(){renderHead();renderTimer();renderList();renderHist()}
 
@@ -328,8 +335,10 @@ function syncSet(){
 /* events */
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
-  if(ds.m){if(S.run){msg('Finish or discard the running session first.');return}
+  if(ds.p){const p=pend;pend=null;if(p&&ds.p!=='-'){const d=day(p.day);d.c[ds.p]=(d.c[ds.p]||0)+1;d.log.push({id:ds.p,min:p.min,at:new Date().toTimeString().slice(0,5)});sel=ds.p;len=dur(ds.p);save(p.day);msg(name(ds.p)+' — '+d.c[ds.p]+' of '+tgt(ds.p)+' done.')}render();return}
+  if(ds.m){pend=null;if(S.run){msg('Finish or discard the running session first.');return}
     if(mode!==ds.m){mode=ds.m;sel=null;len=mode==='w'?25:5}render()}
+  else if(ds.s&&S.run&&!S.run.id&&CAT[ds.s].k===S.run.k){S.run.id=ds.s;sel=ds.s;save('state');renderTimer();renderList()}
   else if(ds.s){if(S.run&&S.run.id!==ds.s){msg('A session is running — finish or discard it first.');return}
     sel=ds.s;mode=CAT[sel].k;if(!S.run)len=dur(sel);renderTimer();renderList()}
   else if(ds.a){len=+ds.a;renderTimer()}
@@ -351,7 +360,7 @@ document.addEventListener('change',e=>{
   if(t.id==='sw'||t.id==='sb'){S.set[t.id]=t.value;save('state');play(t.value)}
   else if(t.id==='rep'){S.set.rep=+t.value;save('state')}
   else if(t.id==='eink'){S.set.eink=t.checked;save();last='';loop()}
-  else if(t.dataset.dur){const v=Math.min(180,Math.max(1,Math.round(+t.value||1)));S.set.dur[t.dataset.dur]=v;t.value=v;if(sel===t.dataset.dur&&!S.run)len=v;save('state');render()}
+  else if(t.dataset.dur){const v=Math.min(180,Math.max(1,Math.round(+t.value||1)));S.set.dur[t.dataset.dur]=v;t.value=v;if(sel&&!S.run)len=dur(sel);save('state');render()}
   else if(t.dataset.tgt){const v=Math.min(20,Math.max(0,Math.round(+t.value||0)));S.set.tgt[t.dataset.tgt]=v;t.value=v;save('state');render()}
   else if(t.id==='file'&&t.files[0]){t.files[0].text().then(x=>{$('#inp').value=x;msg('File loaded — press Import.')})}
 });
@@ -365,7 +374,7 @@ function applyRemote(snap){
   let ch=false;
   for(const d of snap.docs){const v=d.data();if(!v)continue;
     if(d.id==='state'){if((v.u||0)>(S.su||0)){const keep={eink:S.set.eink,vol:S.set.vol};Object.assign(S.set,v.set||{},keep);S.set.dur={...((v.set||{}).dur||{})};S.set.tgt={...((v.set||{}).tgt||{})};
-      S.run=v.run&&CAT[v.run.id]?{...v.run}:null;S.su=v.u;if(S.run){sel=S.run.id;mode=CAT[sel].k}ch=true}}
+      S.run=okRun(v.run)?{...v.run}:null;S.su=v.u;if(S.run){sel=S.run.id;mode=S.run.k||CAT[sel].k}ch=true}}
     else if(/^d\d{4}-\d\d-\d\d$/.test(d.id)){const k=d.id.slice(1),L=S.days[k];
       if(!L||(v.u||0)>(L.u||0)){S.days[k]={main:String(v.main||''),c:{...(v.c||{})},log:Array.isArray(v.log)?v.log.map(x=>({...x})):[],u:v.u||0};ch=true}}
   }
