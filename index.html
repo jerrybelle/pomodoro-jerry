@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Habits</title>
+<meta name="claude:search" content="A black-and-white minimalist habit tracker with a pomodoro-style timer. Choose work or break, pick a category, adjust the minutes, start the session by hand and a tick box fills when it ends with a soft sound. Shows day streaks, per-category streaks, a 14-day history and copy or download export of the data. Calm, e-ink friendly layout like a paper daily checklist.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-title" content="Habits">
+
+<style>
+/* VOICE: quiet, unhurried, paper-like. IDEA: a printed daily checklist with a kitchen timer on top.
+   PICTURE: the timer itself, huge thin digits. COLOUR: pure black on white (white on black at night), hairlines only.
+   TYPE: Inter Tight, 200 for digits, 400–600 elsewhere. LAYOUT: one calm column, timer → tabs → ticks → quiet settings. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--mute:light-dark(#5e5e5e,#a3a3a3);--line:light-dark(#000,#fff);--soft:light-dark(#d6d6d6,#3a3a3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:600px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px}
+.top h1{margin:0;font-size:22px;font-weight:500;letter-spacing:-.01em}
+.top p{margin:0;color:var(--mute);font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.stats div{padding:10px 0 12px}.stats div+div{border-left:1px solid var(--soft);padding-left:12px}
+.stats b{display:block;font-size:28px;font-weight:400;line-height:1.1;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--mute)}
+</style>
+<header class="top"><h1 id="date">Today</h1><p id="tot"></p></header>
+<div class="stats">
+  <div><b id="s1">0</b><span>day streak</span></div>
+  <div><b id="s2">0</b><span>full work days</span></div>
+  <div><b id="s3">0</b><span>best day streak</span></div>
+</div>
+
+<style>
+.seg{display:grid;grid-template-columns:1fr 1fr;margin:22px 0 0;border:1px solid var(--line)}
+.seg button{min-height:46px;font-size:17px;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{cursor:not-allowed}
+.timer{text-align:center;padding:26px 0 22px;border-bottom:1px solid var(--line)}
+#tlabel{margin:0;font-size:16px;color:var(--mute)}
+#tlabel b{color:var(--ink);font-weight:500}
+#clock{font-size:clamp(78px,25vw,132px);font-weight:200;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:10px 0 18px;white-space:nowrap}
+.adj{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.adj[hidden]{display:none}
+.adj button{min-width:46px;min-height:44px;padding:0 10px;border:1px solid var(--soft);font-variant-numeric:tabular-nums}
+.adj button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.adj i{width:1px;background:var(--soft);margin:0 4px}
+.ctl{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+.ctl button{min-height:50px;padding:0 22px;border:1px solid var(--ink);font-weight:500}
+.ctl .pri{background:var(--ink);color:var(--bg);min-width:150px;font-size:18px}
+#msg{min-height:22px;margin:14px 0 0;font-size:14px;color:var(--mute)}
+</style>
+<div class="seg" role="group" aria-label="Session type">
+  <button data-m="w" aria-pressed="true">Work</button><button data-m="b" aria-pressed="false">Break</button>
+</div>
+<section class="timer" aria-live="polite">
+  <p id="tlabel">Choose a category below</p>
+  <div id="clock">25:00</div>
+  <div class="adj" id="adj">
+    <button data-a="5" aria-label="5 minutes">5</button><button data-a="25" aria-label="25 minutes">25</button><i></i>
+    <button data-d="-5" aria-label="minus 5 minutes">−5</button><button data-d="-1" aria-label="minus 1 minute">−1</button>
+    <button data-d="1" aria-label="plus 1 minute">+1</button><button data-d="5" aria-label="plus 5 minutes">+5</button>
+  </div>
+  <div class="ctl" id="ctl"></div>
+  <p id="msg"></p>
+</section>
+
+<style>
+#list{padding-top:6px}
+.sum{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);padding:10px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;border-bottom:1px solid var(--soft);min-height:56px}
+.nm{text-align:left;padding:8px 0;min-height:52px;display:flex;flex-direction:column;justify-content:center}
+.nm span{font-size:17px;font-weight:500;line-height:1.25;overflow-wrap:anywhere;align-self:flex-start;padding:1px 6px;margin-left:-6px}
+.nm i{font-style:normal;color:var(--mute);font-weight:400;font-variant-numeric:tabular-nums}
+.nm small{font-size:13px;color:var(--mute)}
+.row.sel .nm span{background:var(--ink);color:var(--bg)}.row.sel .nm span i{color:inherit}
+.bxs{display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:210px}
+.bx{width:34px;height:44px;display:grid;place-items:center}
+.bx::before{content:"";width:22px;height:22px;border:1.5px solid var(--ink)}
+.bx.on::before{background:var(--ink)}
+.bx.ex::before{border-style:dashed}
+.mt{display:block;border-bottom:1px solid var(--soft);padding:0 0 10px}
+.mt input{width:100%;font-size:16px;border:0;border-bottom:1px dashed var(--mute);background:none;padding:6px 0;border-radius:0}
+.mt input:focus{outline:none;border-bottom:1px solid var(--ink)}
+h3{margin:22px 0 2px;font-size:14px;font-weight:600}
+.bgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+.bgrid .row{gap:4px}
+</style>
+<section id="list"></section>
+
+<style>
+details{border-bottom:1px solid var(--line)}
+details:first-of-type{margin-top:34px;border-top:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;min-height:50px;display:flex;align-items:center;justify-content:space-between;font-weight:500}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-weight:300;font-size:22px}
+details[open] summary::after{content:"−"}
+.pane{padding:4px 0 20px;font-size:15px}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+#hist{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px}
+.hd{text-align:center;font-size:12px;color:var(--mute)}
+.hb{height:64px;border:1px solid var(--ink);display:flex;align-items:flex-end}
+.hb i{display:block;width:100%;background:var(--ink)}
+.hd.now span{color:var(--ink);font-weight:600}
+.hd small{display:block;min-height:16px;color:var(--ink)}
+.f{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:6px 0}
+.f label{font-size:15px}
+select,input[type=number]{font-size:16px;min-height:40px;border:1px solid var(--ink);background:var(--bg);border-radius:0;padding:0 8px}
+input[type=number]{width:70px;text-align:right}
+input[type=range]{accent-color:currentColor;width:140px}
+input[type=checkbox]{width:22px;height:22px;accent-color:currentColor}
+.sm{min-height:40px;padding:0 12px;border:1px solid var(--ink);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-weight:500;text-align:right;font-size:13px;color:var(--mute);padding:4px 0}
+th:first-child{text-align:left}
+td{padding:4px 0;border-top:1px solid var(--soft)}
+td:not(:first-child){text-align:right;width:84px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+textarea{width:100%;min-height:110px;font-size:13px;border:1px solid var(--ink);background:var(--bg);padding:8px;border-radius:0}
+</style>
+<details><summary>Last 14 days</summary><div class="pane">
+  <div id="hist"></div>
+  <p class="note">Bar fills with work sessions done against today’s targets; the number under each day counts break habits ticked.</p>
+</div></details>
+
+<details><summary>Sound &amp; display</summary><div class="pane">
+  <div class="f"><label for="sw">End of work</label><select id="sw"></select><button class="sm" data-t="w">Test</button></div>
+  <div class="f"><label for="sb">End of break</label><select id="sb"></select><button class="sm" data-t="b">Test</button></div>
+  <div class="f"><label for="rep">Repeat</label><select id="rep"><option value="1">Once</option><option value="2">Twice</option><option value="3">Three times</option></select><span></span></div>
+  <div class="f"><label for="vol">Volume</label><input type="range" id="vol" min="0.05" max="1" step="0.05"><span></span></div>
+  <div class="f"><label for="eink">E-ink mode — clock shows whole minutes while running, fewer screen refreshes</label><input type="checkbox" id="eink"><span></span></div>
+  <p class="note">Sound plays while this page is open and on screen. On iPhone, the ring/silent switch mutes it and a locked screen pauses it, so keep the page visible during a session.</p>
+</div></details>
+
+<details><summary>Default minutes &amp; sessions</summary><div class="pane">
+  <table><thead><tr><th>Category</th><th>Minutes</th><th>Sessions</th></tr></thead><tbody id="defs"></tbody></table>
+  <div class="btns"><button class="sm" id="rdef">Restore original defaults</button></div>
+</div></details>
+
+<details><summary>Export &amp; import data</summary><div class="pane">
+  <div class="btns">
+    <button class="sm" data-e="cj">Copy JSON</button><button class="sm" data-e="cc">Copy CSV</button>
+    <button class="sm" data-e="dj">Download JSON</button><button class="sm" data-e="dc">Download CSV</button>
+  </div>
+  <textarea id="out" readonly aria-label="Exported data" placeholder="Exported data appears here so you can select and copy it by hand."></textarea>
+  <p class="note">JSON is a full backup (settings, ticks, session log). CSV is one row per day and category for spreadsheets. If a download is blocked by the viewer, use Copy and paste into Notes or an email.</p>
+  <h3>Import a JSON backup</h3>
+  <textarea id="inp" aria-label="Paste JSON to import" placeholder="Paste a JSON backup here, or choose a file below."></textarea>
+  <div class="btns"><input type="file" id="file" accept=".json,application/json"><button class="sm" id="imp">Import</button></div>
+  <p class="note">Imported days replace the same dates here; other days are kept.</p>
+</div></details>
+
+<p id="sync" class="note" style="margin-top:18px">Saved on this device.</p>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WORK=[['reading','Reading',2],['writing','Writing',2],['drawing','Drawing',2],['main','Main thing',6],['making','Making',2],['admin','Admin',2],['finance','Finance',1]].map(([id,n,t])=>({id,n,t,m:25,k:'w'}));
+const GROUPS=[['A',[['ex',25],['med',5],['dia',5],['rec',5]]],['B',[['poe',5],['grk',5],['germ',5],['mem',5]]],['C',[['skill',5],['clean',5],['listen',5],['read',5]]],['D',[['give',5],['fri/fam',5],['vuln',5],['no ill',5]]]];
+let no=0;
+const BREAKS=GROUPS.flatMap(([g,items])=>items.map(([n,m])=>({id:'b_'+n.replace(/\W+/g,''),n,m,t:1,k:'b',g,no:++no})));
+const ALL=[...WORK,...BREAKS],CAT={};ALL.forEach(c=>CAT[c.id]=c);
+
+const KEY='mono-habits-v1';
+const S={days:{},set:{sw:'bell',sb:'chime',vol:.7,rep:1,eink:false,dur:{},tgt:{}},run:null};
+try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.days){S.days=j.days;Object.assign(S.set,j.set||{});S.run=j.run&&CAT[j.run.id]?j.run:null;S.su=j.su||0}}catch(e){}
+S.set.dur=S.set.dur||{};S.set.tgt=S.set.tgt||{};
+/* sync: each day and the shared state are stamped when changed; newest stamp wins across devices */
+let col=null,ready=false,pushT=0,chain=Promise.resolve();const dirty=new Set();
+function save(...ks){
+  for(const k of ks){if(k==='state')S.su=Date.now();else (S.days[k]||(S.days[k]={main:'',c:{},log:[]})).u=Date.now();dirty.add(k)}
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+  if(ks.length)schedule();
+}
+function schedule(){if(!col||!ready)return;clearTimeout(pushT);pushT=setTimeout(flush,900)}
+function flush(){
+  for(const k of [...dirty]){dirty.delete(k);
+    const body=k==='state'?{set:{...S.set,eink:undefined,vol:undefined},run:S.run||null,u:S.su||0}:{...S.days[k],k};
+    const ref=col.doc(k==='state'?'state':'d'+k),data=JSON.parse(JSON.stringify(body));
+    chain=chain.then(()=>ref.set(data)).catch(e=>{if(e&&e.code==='quota_exceeded')syncNote('Sync storage is full — export a backup.')})}
+}
+
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>key(new Date());
+const day=k=>S.days[k]||(S.days[k]={main:'',c:{},log:[]});
+const dur=id=>S.set.dur[id]??CAT[id].m;
+const tgt=id=>S.set.tgt[id]??CAT[id].t;
+const cnt=(k,id)=>(S.days[k]&&S.days[k].c&&S.days[k].c[id])||0;
+const name=id=>id==='main'?((S.days[today()]||{}).main||'Main thing'):CAT[id].n;
+
+let mode=S.run?CAT[S.run.id].k:'w',sel=S.run?S.run.id:null,len=sel?dur(sel):25,cur=today(),last='',mt=0;
+
+/* streaks */
+const met=(k,id)=>tgt(id)>0&&cnt(k,id)>=tgt(id);
+const active=k=>{const d=S.days[k];return !!d&&Object.values(d.c||{}).some(n=>n>0)};
+const full=k=>active(k)&&WORK.every(c=>cnt(k,c.id)>=tgt(c.id));
+function streak(fn){const d=new Date();let n=0;if(!fn(key(d)))d.setDate(d.getDate()-1);while(fn(key(d))){n++;d.setDate(d.getDate()-1)}return n}
+function best(fn){const ks=Object.keys(S.days).sort();if(!ks.length)return 0;const [y,m,dd]=ks[0].split('-').map(Number);const d=new Date(y,m-1,dd),end=today();let b=0,r=0;for(let i=0;i<5000;i++){const k=key(d);if(fn(k)){r++;b=Math.max(b,r)}else r=0;if(k>=end)break;d.setDate(d.getDate()+1)}return b}
+
+/* sound */
+let ac=null;
+function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){ac=null}return ac}
+function tone(f,t0,d,type,g){const o=ac.createOscillator(),v=ac.createGain();o.type=type||'sine';o.frequency.value=f;v.gain.setValueAtTime(.0001,t0);v.gain.exponentialRampToValueAtTime(Math.max(.0002,g*S.set.vol),t0+.015);v.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(v);v.connect(ac.destination);o.start(t0);o.stop(t0+d+.05)}
+const SND={
+  bell:['Bell',2.6,t=>{tone(880,t,2.5,'sine',.45);tone(1760,t,1.2,'sine',.12);tone(2637,t,.6,'sine',.05)}],
+  bowl:['Singing bowl',4.5,t=>{tone(196,t,6,'sine',.5);tone(394,t,4.5,'sine',.22);tone(589,t,3,'sine',.1)}],
+  chime:['Soft chime',2,t=>[523.25,659.25,783.99].forEach((f,i)=>tone(f,t+i*.32,1.6,'sine',.35))],
+  wood:['Wood block',.9,t=>[0,.16,.32].forEach(i=>tone(1250,t+i,.09,'triangle',.6))],
+  beep:['Beeps',1.2,t=>[0,.28,.56].forEach(i=>tone(1000,t+i,.14,'square',.12))],
+  none:['Silent',0,()=>{}]};
+function play(s){if(!SND[s]||!audio())return;const [,gap,fn]=SND[s],t=ac.currentTime+.05;for(let i=0;i<(+S.set.rep||1);i++)fn(t+i*gap)}
+
+/* timer */
+const now=()=>Date.now();
+function remain(){const r=S.run;if(!r)return len*60;return r.end?Math.max(0,(r.end-now())/1000):r.left}
+function fmt(s){if(S.set.eink&&S.run&&S.run.end)return Math.ceil(s/60)+' min';s=Math.ceil(s);return pad(Math.floor(s/60))+':'+pad(s%60)}
+function msg(t){$('#msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('#msg').textContent='',7000)}
+function start(){if(!sel){msg('Choose a category below first.');return}audio();S.run={id:sel,len:len*60,end:now()+len*60000,day:today()};save('state');render()}
+function pause(){const r=S.run;r.left=remain();r.end=null;save('state');renderTimer()}
+function resume(){audio();const r=S.run;r.end=now()+r.left*1000;delete r.left;save('state');renderTimer()}
+function stop(){S.run=null;save('state');msg('Session discarded — nothing ticked.');render()}
+function complete(natural){
+  const r=S.run;if(!r)return;
+  const secs=natural?r.len:r.len-remain(),d=day(r.day||today());
+  d.c[r.id]=(d.c[r.id]||0)+1;
+  d.log.push({id:r.id,min:Math.round(secs/6)/10,at:new Date().toTimeString().slice(0,5)});
+  S.run=null;sel=r.id;len=dur(r.id);save('state',r.day||today());
+  if(natural)play(CAT[r.id].k==='w'?S.set.sw:S.set.sb);
+  msg(name(r.id)+' — '+d.c[r.id]+' of '+tgt(r.id)+' done.');render();
+}
+function loop(){
+  if(today()!==cur){cur=today();render();return}
+  if(S.run&&S.run.end&&now()>=S.run.end){complete(true);return}
+  const t=fmt(remain());if(t!==last){$('#clock').textContent=t;last=t;document.title=S.run?t+' · '+name(S.run.id):'Habits'}
+}
+
+/* render */
+function renderHead(){
+  const d=new Date(),k=today();
+  $('#date').textContent=d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});
+  const w=WORK.reduce((a,c)=>a+Math.min(cnt(k,c.id),tgt(c.id)),0),wt=WORK.reduce((a,c)=>a+tgt(c.id),0);
+  const b=BREAKS.filter(c=>cnt(k,c.id)>0).length;
+  $('#tot').textContent='Work '+w+'/'+wt+' · Breaks '+b+'/'+BREAKS.length;
+  $('#s1').textContent=streak(active);$('#s2').textContent=streak(full);$('#s3').textContent=best(active);
+}
+function renderTimer(){
+  const r=S.run,st=!r?'idle':r.end?'run':'pause';
+  document.querySelectorAll('.seg button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.m===mode);b.disabled=!!r&&b.dataset.m!==mode});
+  $('#tlabel').innerHTML=sel?(CAT[sel].k==='w'?'Work · ':'Break · ')+'<b>'+esc(name(sel))+'</b>'+(st==='pause'?' · paused':''):(mode==='w'?'Work':'Break')+' · choose a category below';
+  $('#adj').hidden=st!=='idle';
+  document.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.a===len));
+  $('#ctl').innerHTML=st==='idle'?'<button class="pri" data-c="start">Start</button>':
+    (st==='run'?'<button class="pri" data-c="pause">Pause</button>':'<button class="pri" data-c="resume">Resume</button>')+
+    '<button data-c="finish">Finish now</button><button data-c="stop">Discard</button>';
+  last='';loop();
+}
+function boxes(id,k){const n=cnt(k,id),t=tgt(id);let h='';for(let i=0;i<Math.max(t,n);i++)h+=`<button class="bx${i<n?' on':''}${i>=t?' ex':''}" data-x="${id}" data-i="${i}" aria-pressed="${i<n}" aria-label="${esc(name(id))} session ${i+1}"></button>`;return h}
+function row(c,k){
+  const s=streak(x=>met(x,c.id));
+  return `<div class="row${sel===c.id?' sel':''}"><button class="nm" data-s="${c.id}"><span>${c.no?'<i>'+c.no+'</i> ':''}${esc(name(c.id))}</span><small>${dur(c.id)} min${s?' · '+s+'d':''}</small></button><div class="bxs">${boxes(c.id,k)}</div></div>`;
+}
+function renderList(){
+  if(document.activeElement&&document.activeElement.id==='mainT')return;
+  const k=today(),d=day(k);let h;
+  if(mode==='w'){
+    h='<div class="sum"><span>Tap a category, then Start</span><span>streak in days</span></div>'+WORK.map(c=>row(c,k)+(c.id==='main'?`<label class="mt"><span class="vh">Today’s main thing</span><input id="mainT" value="${esc(d.main||'')}" placeholder="Write today’s main thing…" maxlength="60" autocomplete="off"></label>`:'')).join('');
+  }else{
+    h='<div class="sum"><span>Tap a break, then Start</span><span>streak in days</span></div>'+GROUPS.map(([g])=>`<h3>Group ${g}</h3><div class="bgrid">${BREAKS.filter(c=>c.g===g).map(c=>row(c,k)).join('')}</div>`).join('');
+  }
+  $('#list').innerHTML=h;
+}
+function renderHist(){
+  const d=new Date();d.setDate(d.getDate()-13);const tot=WORK.reduce((a,c)=>a+tgt(c.id),0)||1;let h='';
+  for(let i=0;i<14;i++){const k=key(d),w=WORK.reduce((a,c)=>a+Math.min(cnt(k,c.id),tgt(c.id)),0),b=BREAKS.filter(c=>cnt(k,c.id)>0).length;
+    h+=`<div class="hd${k===today()?' now':''}" title="${k}: work ${w}/${tot}, breaks ${b}"><div class="hb"><i style="height:${Math.round(w/tot*100)}%"></i></div><span>${'SMTWTFS'[d.getDay()]}</span><small>${b||''}</small></div>`;d.setDate(d.getDate()+1)}
+  $('#hist').innerHTML=h;
+}
+function renderDefs(){
+  $('#defs').innerHTML=ALL.map(c=>`<tr><td>${c.no?c.no+'. ':''}${esc(c.n)}</td><td><input type="number" min="1" max="180" data-dur="${c.id}" value="${dur(c.id)}" aria-label="${esc(c.n)} minutes"></td><td><input type="number" min="0" max="20" data-tgt="${c.id}" value="${tgt(c.id)}" aria-label="${esc(c.n)} sessions"></td></tr>`).join('');
+}
+function render(){renderHead();renderTimer();renderList();renderHist()}
+
+/* export / import */
+const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+function csv(){const r=['date,type,category,done,target,minutes_logged,main_thing'];
+  Object.keys(S.days).sort().forEach(k=>{const d=S.days[k];ALL.forEach(c=>{const n=(d.c||{})[c.id]||0;if(!n&&c.k==='b')return;
+    const m=(d.log||[]).filter(l=>l.id===c.id).reduce((a,l)=>a+l.min,0);
+    r.push([k,c.k==='w'?'work':'break',c.n,n,tgt(c.id),Math.round(m*10)/10,c.id==='main'?d.main||'':''].map(q).join(','))})});
+  return r.join('\n')}
+const json=()=>JSON.stringify({app:'mono-habits',version:1,exported:new Date().toString(),days:S.days,set:S.set},null,1);
+async function copy(t){$('#out').value=t;try{await navigator.clipboard.writeText(t);msg('Copied to clipboard.')}catch(e){const o=$('#out');o.focus();o.select();try{document.execCommand('copy');msg('Copied to clipboard.')}catch(_){msg('Select the text below and copy it.')}}}
+async function dl(t,ext,type){$('#out').value=t;const fn='habits-'+today()+'.'+ext;
+  if(window.claude&&window.claude.use){const d=await window.claude.use('downloads').catch(()=>null);
+    if(d){try{await d.save({filename:fn,data:t});msg('Saved '+fn+'.')}catch(err){msg(err&&err.code==='declined'?'Download cancelled.':'Download not available here — use Copy instead.')}}
+    else msg('Download not available here — use Copy instead.');return}
+  try{const f=new File([t],fn,{type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});msg('Shared '+fn+'.');return}}catch(err){if(err&&err.name==='AbortError'){msg('Export cancelled.');return}}
+  try{const u=URL.createObjectURL(new Blob([t],{type})),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);msg('Download started. If nothing arrives, use Copy instead.')}catch(e){msg('Download blocked here — use Copy instead.')}}
+function imp(){
+  let j;try{j=JSON.parse($('#inp').value)}catch(e){msg('That isn’t valid JSON.');return}
+  if(!j||typeof j.days!=='object'){msg('No days found in that backup.');return}
+  let n=0;const ks=[];for(const k in j.days){if(/^\d{4}-\d\d-\d\d$/.test(k)&&j.days[k]&&typeof j.days[k]==='object'){const d=j.days[k];S.days[k]={main:String(d.main||''),c:d.c||{},log:Array.isArray(d.log)?d.log:[]};ks.push(k);n++}}
+  if(j.set)Object.assign(S.set,j.set);S.set.dur=S.set.dur||{};S.set.tgt=S.set.tgt||{};
+  save('state',...ks);syncSet();renderDefs();render();$('#inp').value='';msg('Imported '+n+' day'+(n===1?'':'s')+'.');
+}
+function syncSet(){
+  const opts=Object.entries(SND).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
+  $('#sw').innerHTML=opts;$('#sb').innerHTML=opts;
+  $('#sw').value=S.set.sw;$('#sb').value=S.set.sb;$('#rep').value=String(S.set.rep);$('#vol').value=S.set.vol;$('#eink').checked=!!S.set.eink;
+}
+
+/* events */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
+  if(ds.m){if(S.run){msg('Finish or discard the running session first.');return}
+    if(mode!==ds.m){mode=ds.m;sel=null;len=mode==='w'?25:5}render()}
+  else if(ds.s){if(S.run&&S.run.id!==ds.s){msg('A session is running — finish or discard it first.');return}
+    sel=ds.s;mode=CAT[sel].k;if(!S.run)len=dur(sel);renderTimer();renderList()}
+  else if(ds.a){len=+ds.a;renderTimer()}
+  else if(ds.d){len=Math.min(180,Math.max(1,len+(+ds.d)));renderTimer()}
+  else if(ds.x){const d=day(today()),n=d.c[ds.x]||0,i=+ds.i;d.c[ds.x]=i<n?i:i+1;save(today());renderHead();renderList();renderHist()}
+  else if(ds.c){({start,pause,resume,stop,finish:()=>complete(false)})[ds.c]()}
+  else if(ds.t){play(ds.t==='w'?S.set.sw:S.set.sb)}
+  else if(ds.e){({cj:()=>copy(json()),cc:()=>copy(csv()),dj:()=>dl(json(),'json','application/json'),dc:()=>dl(csv(),'csv','text/csv')})[ds.e]()}
+  else if(b.id==='imp')imp();
+  else if(b.id==='rdef'){S.set.dur={};S.set.tgt={};if(sel&&!S.run)len=dur(sel);save('state');renderDefs();render();msg('Original defaults restored.')}
+});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.id==='mainT'){day(today()).main=t.value;save(today());const s=document.querySelector('[data-s=main] span');if(s)s.textContent=name('main');if(sel==='main')$('#tlabel b').textContent=name('main')}
+  else if(t.id==='vol'){S.set.vol=+t.value;save()}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='sw'||t.id==='sb'){S.set[t.id]=t.value;save('state');play(t.value)}
+  else if(t.id==='rep'){S.set.rep=+t.value;save('state')}
+  else if(t.id==='eink'){S.set.eink=t.checked;save();last='';loop()}
+  else if(t.dataset.dur){const v=Math.min(180,Math.max(1,Math.round(+t.value||1)));S.set.dur[t.dataset.dur]=v;t.value=v;if(sel===t.dataset.dur&&!S.run)len=v;save('state');render()}
+  else if(t.dataset.tgt){const v=Math.min(20,Math.max(0,Math.round(+t.value||0)));S.set.tgt[t.dataset.tgt]=v;t.value=v;save('state');render()}
+  else if(t.id==='file'&&t.files[0]){t.files[0].text().then(x=>{$('#inp').value=x;msg('File loaded — press Import.')})}
+});
+document.addEventListener('visibilitychange',loop);
+
+syncSet();renderDefs();render();
+setInterval(loop,500);
+
+function syncNote(t){$('#sync').textContent=t}
+function applyRemote(snap){
+  let ch=false;
+  for(const d of snap.docs){const v=d.data();if(!v)continue;
+    if(d.id==='state'){if((v.u||0)>(S.su||0)){const keep={eink:S.set.eink,vol:S.set.vol};Object.assign(S.set,v.set||{},keep);S.set.dur={...((v.set||{}).dur||{})};S.set.tgt={...((v.set||{}).tgt||{})};
+      S.run=v.run&&CAT[v.run.id]?{...v.run}:null;S.su=v.u;if(S.run){sel=S.run.id;mode=CAT[sel].k}ch=true}}
+    else if(/^d\d{4}-\d\d-\d\d$/.test(d.id)){const k=d.id.slice(1),L=S.days[k];
+      if(!L||(v.u||0)>(L.u||0)){S.days[k]={main:String(v.main||''),c:{...(v.c||{})},log:Array.isArray(v.log)?v.log.map(x=>({...x})):[],u:v.u||0};ch=true}}
+  }
+  if(!snap.metadata.fromCache&&!ready){ready=true;
+    const rem=new Map(snap.docs.map(d=>[d.id,(d.data()||{}).u||0]));
+    for(const k in S.days)if((S.days[k].u||0)>(rem.has('d'+k)?rem.get('d'+k):-1))dirty.add(k);
+    if((S.su||0)>(rem.has('state')?rem.get('state'):-1))dirty.add('state');
+    if(dirty.size)schedule();syncNote('Synced to your Claude account — open this page on any device to see the same data.')}
+  if(ch){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+    syncSet();if(!document.activeElement||!document.activeElement.closest('#defs'))renderDefs();render()}
+}
+(async()=>{
+  if(!window.claude||!window.claude.use){syncNote('Saved on this iPhone. Use Export for backups.');if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});return}
+  const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]).catch(()=>[null,null]);
+  const id=user&&await user.id().catch(()=>null);
+  if(!db||!id){syncNote('Saved on this device only. Use Export to move data between devices.');return}
+  col=db.collection('data/users/'+id);
+  const to=setTimeout(()=>{if(!ready)syncNote('Can’t reach sync yet — saved on this device for now.')},10000);
+  col.onSnapshot(s=>{if(!s.metadata.fromCache)clearTimeout(to);applyRemote(s)},()=>{clearTimeout(to);syncNote('Sync stopped — saved on this device. Reload to reconnect.')});
+})();
+}
+</script>
+</body>
+</html>
