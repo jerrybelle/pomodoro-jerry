@@ -144,8 +144,9 @@ textarea{width:100%;min-height:110px;font-size:13px;border:1px solid var(--ink);
   <div class="f"><label for="sb">End of break</label><select id="sb"></select><button class="sm" data-t="b">Test</button></div>
   <div class="f"><label for="rep">Repeat</label><select id="rep"><option value="1">Once</option><option value="2">Twice</option><option value="3">Three times</option></select><span></span></div>
   <div class="f"><label for="vol">Volume</label><input type="range" id="vol" min="0.05" max="1" step="0.05"><span></span></div>
+  <div class="f"><label for="bgs">Background sound — the end sound still plays with the screen locked or in another app (a silent track runs during each session)</label><input type="checkbox" id="bgs"><span></span></div>
   <div class="f"><label for="eink">E-ink mode — clock shows whole minutes while running, fewer screen refreshes</label><input type="checkbox" id="eink"><span></span></div>
-  <p class="note">Sound plays while this page is open and on screen. On iPhone, the ring/silent switch mutes it and a locked screen pauses it, so keep the page visible during a session.</p>
+  <p class="note">With background sound on, the timer’s track shows on the lock screen like music, and its pause button pauses the session. If another app takes over the audio (a call, music), the sound plays when you return to the app.</p>
 </div></details>
 
 <details><summary>Default minutes &amp; sessions</summary><div class="pane">
@@ -173,14 +174,14 @@ textarea{width:100%;min-height:110px;font-size:13px;border:1px solid var(--ink);
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const WORK=[['reading','Reading',2],['writing','Writing',2],['drawing','Drawing',2],['main','Main thing',6],['making','Making',2],['admin','Admin',2],['finance','Finance',1]].map(([id,n,t])=>({id,n,t,m:25,k:'w'}));
+const WORK=[['dayplan','Day Plan',1],['reading','Reading',2],['writing','Writing',2],['drawing','Drawing',2],['main','Main thing',6],['making','Making',2],['admin','Admin',2],['finance','Finance',1]].map(([id,n,t])=>({id,n,t,m:25,k:'w'}));
 const GROUPS=[['A',[['ex',25],['med',5],['dia',5],['rec',5]]],['B',[['poe',5],['grk',5],['germ',5],['mem',5]]],['C',[['skill',5],['clean',5],['listen',5],['read',5]]],['D',[['give',5],['fri/fam',5],['vuln',5],['no ill',5]]]];
 let no=0;
 const BREAKS=GROUPS.flatMap(([g,items])=>items.map(([n,m])=>({id:'b_'+n.replace(/\W+/g,''),n,m,t:1,k:'b',g,no:++no})));
 const ALL=[...WORK,...BREAKS],CAT={};ALL.forEach(c=>CAT[c.id]=c);
 
 const KEY='mono-habits-v1';
-const S={days:{},set:{sw:'bell',sb:'chime',vol:.7,rep:1,eink:false,dur:{},tgt:{}},run:null};
+const S={days:{},set:{sw:'bell',sb:'chime',vol:.7,rep:1,eink:false,bg:true,dur:{},tgt:{}},run:null};
 const okRun=r=>r&&((r.id&&CAT[r.id])||(!r.id&&(r.k==='w'||r.k==='b')))?r:null;
 try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.days){S.days=j.days;Object.assign(S.set,j.set||{});S.run=okRun(j.run);S.su=j.su||0}}catch(e){}
 S.set.dur=S.set.dur||{};S.set.tgt=S.set.tgt||{};
@@ -194,7 +195,7 @@ function save(...ks){
 function schedule(){if(!col||!ready)return;clearTimeout(pushT);pushT=setTimeout(flush,900)}
 function flush(){
   for(const k of [...dirty]){dirty.delete(k);
-    const body=k==='state'?{set:{...S.set,eink:undefined,vol:undefined},run:S.run||null,u:S.su||0}:{...S.days[k],k};
+    const body=k==='state'?{set:{...S.set,eink:undefined,vol:undefined,bg:undefined},run:S.run||null,u:S.su||0}:{...S.days[k],k};
     const ref=col.doc(k==='state'?'state':'d'+k),data=JSON.parse(JSON.stringify(body));
     chain=chain.then(()=>ref.set(data)).catch(e=>{if(e&&e.code==='quota_exceeded')syncNote('Sync storage is full — export a backup.')})}
 }
@@ -222,28 +223,60 @@ function best(fn){const ks=Object.keys(S.days).sort();if(!ks.length)return 0;con
 let ac=null;
 function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){ac=null}return ac}
 function tone(f,t0,d,type,g){const o=ac.createOscillator(),v=ac.createGain();o.type=type||'sine';o.frequency.value=f;v.gain.setValueAtTime(.0001,t0);v.gain.exponentialRampToValueAtTime(Math.max(.0002,g*S.set.vol),t0+.015);v.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(v);v.connect(ac.destination);o.start(t0);o.stop(t0+d+.05)}
+/* each tone: [Hz, offset s, length s, gain, wave] */
 const SND={
-  bell:['Bell',2.6,t=>{tone(880,t,2.5,'sine',.45);tone(1760,t,1.2,'sine',.12);tone(2637,t,.6,'sine',.05)}],
-  bowl:['Singing bowl',4.5,t=>{tone(196,t,6,'sine',.5);tone(394,t,4.5,'sine',.22);tone(589,t,3,'sine',.1)}],
-  chime:['Soft chime',2,t=>[523.25,659.25,783.99].forEach((f,i)=>tone(f,t+i*.32,1.6,'sine',.35))],
-  wood:['Wood block',.9,t=>[0,.16,.32].forEach(i=>tone(1250,t+i,.09,'triangle',.6))],
-  beep:['Beeps',1.2,t=>[0,.28,.56].forEach(i=>tone(1000,t+i,.14,'square',.12))],
-  none:['Silent',0,()=>{}]};
-function play(s){if(!SND[s]||!audio())return;const [,gap,fn]=SND[s],t=ac.currentTime+.05;for(let i=0;i<(+S.set.rep||1);i++)fn(t+i*gap)}
+  bell:['Bell',2.6,[[880,0,2.5,.45],[1760,0,1.2,.12],[2637,0,.6,.05]]],
+  bowl:['Singing bowl',4.5,[[196,0,6,.5],[394,0,4.5,.22],[589,0,3,.1]]],
+  chime:['Soft chime',2,[[523.25,0,1.6,.35],[659.25,.32,1.6,.35],[783.99,.64,1.6,.35]]],
+  wood:['Wood block',.9,[[1250,0,.09,.6,'triangle'],[1250,.16,.09,.6,'triangle'],[1250,.32,.09,.6,'triangle']]],
+  beep:['Beeps',1.2,[[1000,0,.14,.12,'square'],[1000,.28,.14,.12,'square'],[1000,.56,.14,.12,'square']]],
+  none:['Silent',0,[]]};
+function play(s){if(!SND[s]||!audio())return;const [,gap,ts]=SND[s],t=ac.currentTime+.05;for(let i=0;i<(+S.set.rep||1);i++)ts.forEach(([f,o,d,g,ty])=>tone(f,t+i*gap+o,d,ty,g))}
+/* background: one audio track = silence for the session, then the end sound. Media playback keeps going when the screen locks. */
+const SR=8000;
+function wav(secs,s){
+  const [,gap,ts]=SND[s]||SND.none,reps=+S.set.rep||1;
+  const tail=(ts.length?(reps-1)*gap+Math.max(...ts.map(x=>x[1]+x[2])):0)+.4;
+  const off=Math.round(secs*SR),m=Math.ceil(tail*SR),n=off+m,buf=new ArrayBuffer(44+n),v=new DataView(buf);
+  const str=(p,x)=>{for(let i=0;i<x.length;i++)v.setUint8(p+i,x.charCodeAt(i))};
+  str(0,'RIFF');v.setUint32(4,36+n,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,SR,true);v.setUint32(28,SR,true);v.setUint16(32,1,true);v.setUint16(34,8,true);str(36,'data');v.setUint32(40,n,true);
+  const a=new Uint8Array(buf,44);a.fill(128);const f=new Float32Array(m);
+  for(let r=0;r<reps;r++)for(const [hz,o,d,g,ty] of ts){if(hz>3500)continue;const st=Math.round((r*gap+o)*SR),len=Math.round(d*SR),pk=g*S.set.vol*(ty==='square'?2.2:ty==='triangle'?1.2:1);
+    for(let i=0;i<len&&st+i<m;i++){const t=i/SR;f[st+i]+=pk*(t<.015?t/.015:Math.exp(-9.2*t/d))*Math.sin(6.2832*hz*t)}}
+  for(let i=0;i<m;i++)a[off+i]=Math.max(0,Math.min(255,Math.round(128+f[i]*127)));
+  return new Blob([buf],{type:'audio/wav'});
+}
+let bgA=null,bgU=null,bgPos=0,bgOn=false;
+function bgStop(){if(bgA){try{bgA.onpause=null;bgA.pause()}catch(e){}}if(bgU)URL.revokeObjectURL(bgU);bgA=bgU=null;bgOn=false}
+function bgStart(secs,k,label){
+  bgStop();if(!S.set.bg||secs>7200)return;
+  try{bgU=URL.createObjectURL(wav(secs,k==='w'?S.set.sw:S.set.sb));const a=bgA=new Audio(bgU);bgPos=secs;a.setAttribute('playsinline','');
+    a.play().then(()=>{if(a===bgA)bgOn=true}).catch(()=>{if(a===bgA)bgOn=false});
+    if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:label,artist:'Habits timer'});
+      navigator.mediaSession.setActionHandler('pause',()=>{if(S.run&&S.run.end)pause()});navigator.mediaSession.setActionHandler('play',()=>{if(S.run&&!S.run.end)resume()})}catch(e){}}
+  }catch(e){bgStop()}
+}
+/* at the natural end: if the track is in step, let it ring out itself; otherwise ring now */
+function bgFinish(){
+  if(bgOn&&bgA&&!bgA.paused&&Math.abs(bgA.currentTime-bgPos)<3){const a=bgA,u=bgU;bgA=bgU=null;bgOn=false;a.onended=()=>URL.revokeObjectURL(u);return true}
+  bgStop();return false;
+}
 
 /* timer */
 const now=()=>Date.now();
 function remain(){const r=S.run;if(!r)return len*60;return r.end?Math.max(0,(r.end-now())/1000):r.left}
 function fmt(s){if(S.set.eink&&S.run&&S.run.end)return Math.ceil(s/60)+' min';s=Math.ceil(s);return pad(Math.floor(s/60))+':'+pad(s%60)}
 function msg(t){$('#msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('#msg').textContent='',7000)}
-function start(){audio();pend=null;S.run={id:sel||null,k:sel?CAT[sel].k:mode,len:len*60,end:now()+len*60000,day:today()};save('state');render()}
-function pause(){const r=S.run;r.left=remain();r.end=null;save('state');renderTimer()}
-function resume(){audio();const r=S.run;r.end=now()+r.left*1000;delete r.left;save('state');renderTimer()}
-function stop(){S.run=null;save('state');msg('Session discarded — nothing ticked.');render()}
+function start(){audio();pend=null;S.run={id:sel||null,k:sel?CAT[sel].k:mode,len:len*60,end:now()+len*60000,day:today()};save('state');bgStart(len*60,S.run.k,runName());render()}
+function pause(){const r=S.run;r.left=remain();r.end=null;bgStop();save('state');renderTimer()}
+function resume(){audio();const r=S.run;r.end=now()+r.left*1000;bgStart(r.left,r.k||CAT[r.id].k,runName());delete r.left;save('state');renderTimer()}
+const runName=()=>S.run?(S.run.id?name(S.run.id):(S.run.k==='w'?'Work':'Break'))+' · '+Math.round((S.run.end?remain():S.run.left)/60)+' min':'Habits';
+function stop(){bgStop();S.run=null;save('state');msg('Session discarded — nothing ticked.');render()}
 function complete(natural){
   const r=S.run;if(!r)return;
   const secs=natural?r.len:r.len-remain(),rk=r.k||CAT[r.id].k;
-  if(natural)play(rk==='w'?S.set.sw:S.set.sb);
+  if(natural){if(!bgFinish())play(rk==='w'?S.set.sw:S.set.sb)}else bgStop();
   if(!r.id){pend={k:rk,min:Math.round(secs/6)/10,day:r.day||today()};S.run=null;len=rk==='w'?25:5;save('state');msg('');render();return}
   const d=day(r.day||today());
   d.c[r.id]=(d.c[r.id]||0)+1;
@@ -329,7 +362,7 @@ function imp(){
 function syncSet(){
   const opts=Object.entries(SND).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
   $('#sw').innerHTML=opts;$('#sb').innerHTML=opts;
-  $('#sw').value=S.set.sw;$('#sb').value=S.set.sb;$('#rep').value=String(S.set.rep);$('#vol').value=S.set.vol;$('#eink').checked=!!S.set.eink;
+  $('#sw').value=S.set.sw;$('#sb').value=S.set.sb;$('#rep').value=String(S.set.rep);$('#vol').value=S.set.vol;$('#eink').checked=!!S.set.eink;$('#bgs').checked=S.set.bg!==false;
 }
 
 /* events */
@@ -359,6 +392,7 @@ document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='sw'||t.id==='sb'){S.set[t.id]=t.value;save('state');play(t.value)}
   else if(t.id==='rep'){S.set.rep=+t.value;save('state')}
+  else if(t.id==='bgs'){S.set.bg=t.checked;save();if(!t.checked)bgStop();else if(S.run&&S.run.end)bgStart(remain(),S.run.k||CAT[S.run.id].k,runName())}
   else if(t.id==='eink'){S.set.eink=t.checked;save();last='';loop()}
   else if(t.dataset.dur){const v=Math.min(180,Math.max(1,Math.round(+t.value||1)));S.set.dur[t.dataset.dur]=v;t.value=v;if(sel&&!S.run)len=dur(sel);save('state');render()}
   else if(t.dataset.tgt){const v=Math.min(20,Math.max(0,Math.round(+t.value||0)));S.set.tgt[t.dataset.tgt]=v;t.value=v;save('state');render()}
@@ -373,8 +407,8 @@ function syncNote(t){$('#sync').textContent=t}
 function applyRemote(snap){
   let ch=false;
   for(const d of snap.docs){const v=d.data();if(!v)continue;
-    if(d.id==='state'){if((v.u||0)>(S.su||0)){const keep={eink:S.set.eink,vol:S.set.vol};Object.assign(S.set,v.set||{},keep);S.set.dur={...((v.set||{}).dur||{})};S.set.tgt={...((v.set||{}).tgt||{})};
-      S.run=okRun(v.run)?{...v.run}:null;S.su=v.u;if(S.run){sel=S.run.id;mode=S.run.k||CAT[sel].k}ch=true}}
+    if(d.id==='state'){if((v.u||0)>(S.su||0)){const keep={eink:S.set.eink,vol:S.set.vol,bg:S.set.bg};Object.assign(S.set,v.set||{},keep);S.set.dur={...((v.set||{}).dur||{})};S.set.tgt={...((v.set||{}).tgt||{})};
+      S.run=okRun(v.run)?{...v.run}:null;S.su=v.u;if(!S.run||!S.run.end)bgStop();if(S.run){sel=S.run.id;mode=S.run.k||CAT[sel].k}ch=true}}
     else if(/^d\d{4}-\d\d-\d\d$/.test(d.id)){const k=d.id.slice(1),L=S.days[k];
       if(!L||(v.u||0)>(L.u||0)){S.days[k]={main:String(v.main||''),c:{...(v.c||{})},log:Array.isArray(v.log)?v.log.map(x=>({...x})):[],u:v.u||0};ch=true}}
   }
