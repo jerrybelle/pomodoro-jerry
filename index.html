@@ -174,7 +174,7 @@ textarea{width:100%;min-height:110px;font-size:13px;border:1px solid var(--ink);
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const WORK=[['dayplan','Day Plan',1],['reading','Reading',2],['writing','Writing',2],['drawing','Drawing',2],['main','Main thing',6],['making','Making',2],['admin','Admin',2],['finance','Finance',1]].map(([id,n,t])=>({id,n,t,m:25,k:'w'}));
+const WORK=[['dayplan','Day Plan',1],['reading','Reading',2],['writing','Writing',2],['drawing','Drawing',2],['main','Main thing',6],['making','Making',2],['admin','Admin',2],['finance','Finance',1],['comms','Meetings & comms',2]].map(([id,n,t])=>({id,n,t,m:25,k:'w'}));
 const GROUPS=[['A',[['ex',25],['med',5],['dia',5],['rec',5]]],['B',[['poe',5],['grk',5],['germ',5],['mem',5]]],['C',[['skill',5],['clean',5],['listen',5],['read',5]]],['D',[['give',5],['fri/fam',5],['vuln',5],['no ill',5]]]];
 let no=0;
 const BREAKS=GROUPS.flatMap(([g,items])=>items.map(([n,m])=>({id:'b_'+n.replace(/\W+/g,''),n,m,t:1,k:'b',g,no:++no})));
